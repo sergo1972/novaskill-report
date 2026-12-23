@@ -55,7 +55,7 @@ function makeBot({ maxRows = 1000, broken = false } = {}) {
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     HtmlService: { createHtmlOutput: (html) => ({ html }) },
-    Utilities: { formatDate: () => '23.12.2026 14:00:00', getUuid: () => 'a-b' },
+    Utilities: { formatDate: () => '23.12.2026 14:00:00', getUuid: () => 'a-b', sleep() {} },
     UrlFetchApp: { fetch: (url, options) => {
       sent.push({ url, body: JSON.parse(options.payload) });
       return { getContentText: () => JSON.stringify({ ok: true, result: {} }) };
@@ -171,4 +171,24 @@ test('токен не попадает в журнал ошибок', () => {
   bot.post('a@b.ru');
   assert.equal(bot.logs.length, 1);
   assert.doesNotMatch(bot.logs[0], /TOKEN/);
+});
+
+test('первый запрос к Telegram не прошёл: бот пробует ещё раз и отвечает', () => {
+  const bot = makeBot();
+  const fetch = bot.context.UrlFetchApp.fetch;
+  let calls = 0;
+  bot.context.UrlFetchApp.fetch = (...args) => {
+    if (++calls === 1) throw new Error('Address unavailable');
+    return fetch(...args);
+  };
+  bot.post('a@b.ru');
+  assert.equal(bot.sent.length, 1);
+  assert.equal(bot.logs.length, 0);
+});
+
+test('ошибка подключения не показывает токен', () => {
+  const bot = makeBot();
+  bot.context.UrlFetchApp.fetch = () => { throw new Error('Address unavailable: https://api.telegram.org/bot111:TOKEN-x/setWebhook'); };
+  bot.context.PropertiesService.getScriptProperties().setProperty('WEBAPP_URL', 'https://example.com/exec');
+  assert.throws(() => bot.context.connect(), (err) => /bot\*\*\*/.test(err.message) && !/TOKEN/.test(err.message));
 });

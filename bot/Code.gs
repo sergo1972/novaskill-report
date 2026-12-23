@@ -146,7 +146,7 @@ function send_(chatId, text) {
 }
 
 function telegram_(method, payload, token) {
-  const response = UrlFetchApp.fetch(
+  const response = fetchWithRetry_(
     'https://api.telegram.org/bot' + (token || prop_('BOT_TOKEN')) + '/' + method,
     {
       method: 'post',
@@ -158,6 +158,18 @@ function telegram_(method, payload, token) {
   const body = JSON.parse(response.getContentText());
   if (!body.ok) console.error(method + ': ' + body.description);
   return body;
+}
+
+/** Google изредка не дозванивается до Telegram с первого раза, поэтому попыток три. */
+function fetchWithRetry_(url, options) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return UrlFetchApp.fetch(url, options);
+    } catch (err) {
+      if (attempt === 3) throw new Error(hideToken_(err.message));
+      Utilities.sleep(attempt * 1000);
+    }
+  }
 }
 
 // ---------- Настройка из меню таблицы ----------
@@ -214,9 +226,13 @@ function status() {
   console.log(JSON.stringify(info));
 }
 
-/** Пишет ошибку в журнал без токена: он входит в адрес запроса к Telegram. */
 function logError_(err) {
-  console.error(String((err && err.stack) || err).replace(/bot\d+:[\w-]+/g, 'bot***'));
+  console.error(hideToken_((err && err.stack) || err));
+}
+
+/** Токен входит в адрес запроса к Telegram, а адрес попадает в текст ошибки. */
+function hideToken_(text) {
+  return String(text).replace(/bot\d+:[\w-]+/g, 'bot***');
 }
 
 function prop_(name) {
