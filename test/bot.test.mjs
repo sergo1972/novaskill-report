@@ -1,0 +1,123 @@
+// Прогоняет bot/Code.gs на подставных сервисах Google: без сети и без таблицы.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../bot/Code.gs', import.meta.url), 'utf8');
+
+function makeBot() {
+  const rows = [];
+  const sent = [];
+  const cache = new Map();
+  const props = new Map([['BOT_TOKEN', 'token'], ['WEBHOOK_KEY', 'secret'], ['WEBAPP_URL', 'https://example.test/exec']]);
+
+  const range = (r, c, h, w) => ({
+    setValues(values) {
+      values.forEach((line, i) => {
+        rows[r - 1 + i] ??= [];
+        line.forEach((v, j) => { rows[r - 1 + i][c - 1 + j] = v; });
+      });
+      return this;
+    },
+    getDisplayValues: () => Array.from({ length: h }, (_, i) =>
+      Array.from({ length: w }, (_, j) => String(rows[r - 1 + i]?.[c - 1 + j] ?? ''))),
+    setFontWeight() { return this; },
+    setNumberFormat() { return this; }
+  });
+  const sheet = {
+    getLastRow: () => rows.length,
+    getRange: (r, c, h = 1, w = 1) => range(r, c, h, w),
+    setFrozenRows() {},
+    getSheetId: () => 7
+  };
+  const context = {
+    console: { log() {}, error() {} },
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ({
+        getSheetByName: () => sheet,
+        getUrl: () => 'https://docs.google.com/spreadsheets/d/x/edit?a=1'
+      }),
+      flush() {}
+    },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: (k) => props.get(k) ?? null,
+      setProperty: (k, v) => props.set(k, v)
+    }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    HtmlService: { createHtmlOutput: (html) => ({ html }) },
+    Utilities: { formatDate: () => '23.12.2026 14:00:00', getUuid: () => 'a-b' },
+    UrlFetchApp: { fetch: (url, options) => {
+      sent.push({ url, body: JSON.parse(options.payload) });
+      return { getContentText: () => JSON.stringify({ ok: true, result: {} }) };
+    } }
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  let id = 0;
+  const post = (text, { key = 'secret', updateId = ++id, field = 'text' } = {}) => context.doPost({
+    parameter: { key },
+    postData: { contents: JSON.stringify({ update_id: updateId, message: { chat: { id: 1 }, [field]: text } }) }
+  });
+  return { context, rows, sent, post };
+}
+
+test('email попадает в таблицу, бот отвечает номером строки', () => {
+  const bot = makeBot();
+  bot.post('Ivan.Petrov+test@Example.com');
+  assert.deepEqual(bot.rows[0], ['№', 'Email', 'Добавлен (МСК)']);
+  assert.deepEqual(bot.rows[1], [1, 'ivan.petrov+test@example.com', '23.12.2026 14:00:00']);
+  assert.match(bot.sent[0].body.text, /Записал ivan\.petrov\+test@example\.com, строка 2/);
+});
+
+test('повторный адрес не дублируется', () => {
+  const bot = makeBot();
+  bot.post('a@b.ru');
+  bot.post('A@B.RU');
+  assert.equal(bot.rows.length, 2);
+  assert.match(bot.sent[1].body.text, /уже есть в таблице, строка 2/);
+});
+
+test('несколько адресов в одном сообщении', () => {
+  const bot = makeBot();
+  bot.post('Пишите на a@b.ru, c@d.com; ещё раз a@b.ru.');
+  assert.deepEqual(bot.rows.slice(1).map((r) => r[1]), ['a@b.ru', 'c@d.com']);
+});
+
+test('повтор того же запроса от Telegram ничего не меняет', () => {
+  const bot = makeBot();
+  bot.post('a@b.ru', { updateId: 5 });
+  bot.post('a@b.ru', { updateId: 5 });
+  assert.equal(bot.rows.length, 2);
+  assert.equal(bot.sent.length, 1);
+});
+
+test('чужой запрос без ключа отброшен', () => {
+  const bot = makeBot();
+  bot.post('a@b.ru', { key: 'wrong' });
+  assert.equal(bot.rows.length, 0);
+  assert.equal(bot.sent.length, 0);
+});
+
+test('текст без адреса и /start не пишут в таблицу', () => {
+  const bot = makeBot();
+  bot.post('/start');
+  bot.post('привет');
+  bot.post('не@адрес');
+  assert.deepEqual(bot.rows.map((r) => r[1]), ['Email']); // только шапка
+  assert.equal(bot.sent.length, 3);
+});
+
+test('подпись к картинке и кириллический домен', () => {
+  const bot = makeBot();
+  bot.post('почта: info@школа.рф', { field: 'caption' });
+  assert.equal(bot.rows[1][1], 'info@школа.рф');
+});
+
+test('адрес не может стать формулой', () => {
+  const bot = makeBot();
+  bot.post('=IMPORTXML(1)a@b.ru +c@d.ru');
+  for (const row of bot.rows.slice(1)) assert.doesNotMatch(row[1], /^[=+\-@]/);
+});
