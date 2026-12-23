@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CONTRACTOR, FUNNEL, LAUNCH, MONTHS, PLAN,
+  CONTRACTOR, EVENING, FUNNEL, LAUNCH, MONTHS, PLAN,
   density, hoursFor, managersFor, shiftLoad, staffFor, word
 } from '../js/model.js';
 
@@ -63,6 +63,21 @@ test('воронка убывает, горячая заявка платит в
 
 test('цифры задания согласованы: 9,8 тёплого контакта на горячую заявку в августе', () => {
   near(MONTHS.aug.warm / MONTHS.aug.hot, 9.8);
+});
+
+test('план найма: цифры, которые стоят в тексте страницы', () => {
+  const eveningPeople = (7 * PLAN.shiftsPerWeek) / 7; // 7 в штате дают 5 на каждый вечер
+  assert.equal(eveningPeople, 5);
+  near((eveningPeople * 60) / density(MONTHS.aug.warm).evening, 11, 0.5); // минут на вечерний контакт
+  assert.ok(eveningPeople * PLAN.hoursPerShift > PLAN.hoursPerDay * EVENING.share); // часов на вечерний поток хватает
+
+  const next = Math.round((MONTHS.aug.warm * MONTHS.aug.warm) / MONTHS.jul.warm); // ещё +39 %
+  assert.equal(next, 244);
+  assert.equal(staffFor(hoursFor(next), { reserve: 0.2 }).people, 16);
+
+  assert.equal(staffFor(48, { shifts: PLAN.maxShiftsPerWeek, reserve: 0.2 }).people, 10);
+  assert.equal(12 + CONTRACTOR.staff, 24);
+  near(LAUNCH.hotRecord / 12, 7, 0.2);
 });
 
 test('склонения', () => {

@@ -24,6 +24,8 @@ h3{font-size:17px;font-weight:600;line-height:1.3}
 a{color:inherit;text-underline-offset:3px}
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--reserve);outline-offset:3px;border-radius:6px}
+.hero :focus-visible{outline-color:var(--ink)}
+.night :focus-visible,footer :focus-visible{outline-color:#fff}
 .note,.fine{font-size:15px;color:var(--soft)}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 24px;border:0;border-radius:10px;background:var(--ink);color:#fff;font-weight:600;text-decoration:none;cursor:pointer}
@@ -70,6 +72,7 @@ section{padding:clamp(44px,6vw,84px) var(--gut)}
 section>*+*{margin-top:clamp(20px,2.6vw,34px)}
 .tinted{background:var(--tint)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,5vw,72px)}
+.night .grid2{row-gap:22px}
 .grid2>div{display:grid;gap:16px;align-content:start}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:clamp(28px,4vw,56px)}
 .panel{display:grid;gap:14px;align-content:start}
@@ -130,7 +133,7 @@ section>*+*{margin-top:clamp(20px,2.6vw,34px)}
 .dial output{font:800 clamp(96px,11vw,150px)/.85 var(--head)}
 .slide{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:14px;align-items:center;margin-top:8px}
 .step{height:52px;border:0;border-radius:10px;background:var(--ink);color:#fff;font-size:26px;line-height:1;cursor:pointer}
-.step:disabled{opacity:.3;cursor:default}
+.step[aria-disabled=true]{opacity:.3;cursor:default}
 input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:none;cursor:pointer}
 input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--ink) var(--fill,40%),#d6c4cd var(--fill,40%))}
 input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--ink) var(--fill,40%),#d6c4cd var(--fill,40%))}
@@ -142,7 +145,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bor
 .result dl{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 20px}
 .result dl div{display:flex;flex-direction:column;justify-content:space-between;gap:4px}
 .result dt{font-size:15px;line-height:1.25;color:var(--soft)}
-.result dd{font:800 34px/1 var(--head)}
+.result dd{font:800 34px/1 var(--head);white-space:nowrap}
 .deficit{--st:var(--deficit)}.balance{--st:var(--balance)}.reserve-st{--st:var(--reserve)}
 .capacity{position:relative;height:104px;padding-top:34px}
 .capacity .people{display:flex;gap:2px;height:44px;transition:width .3s}
@@ -182,6 +185,7 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px 14px 8px 0;text-align:right;border-bottom:1px solid #5a3a50}
 th:first-child,td:first-child{text-align:left}
 footer ul{display:grid;gap:8px;max-width:760px}
+footer p a{display:inline-flex;align-items:center;min-height:44px}
 footer li{padding-left:16px;position:relative}
 footer li::before{content:"";position:absolute;left:0;top:.6em;width:6px;height:6px;background:var(--sun);border-radius:50%}
 
@@ -233,15 +237,25 @@ dialog h2{font-size:clamp(32px,5vw,46px);padding-right:44px}
   #day-switch,#funnel-switch,#reserve{display:flex}
   #day-switch button,#funnel-switch button,#reserve button{flex:1 1 auto;padding:6px 4px;min-height:44px}
   .hero .btn{flex:1 0 100%}
-  .hero .link{min-height:32px}
   dialog .btn{flex:1;padding:0 10px;white-space:nowrap}
   .hours span:first-child,.hours span:last-child{display:none}
-  .low-text{right:10px;font-size:14px}
+  .low-text{right:10px;font-size:14px}.low-text span{display:none}
   .wait-text{left:45.5%;right:6px}
   .advice-n div{padding:10px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:400px){
   .bar .seg button{padding:0 9px}.bar .btn{padding:0 11px}
+  .tower{padding-inline:6px 0}.tower span{font-size:13px}.wait-text b{font-size:32px}
+  .result dd{font-size:26px}
+}
+@media(max-width:350px){
+  .bar-in{padding-inline:10px;gap:6px}
+  .bar .seg button,.bar .btn{font-size:14px;padding:0 6px}
+  #day-switch button{font-size:14px;white-space:normal}
+  .cols span{font-size:13px}
+  dialog .actions{flex-direction:column;align-items:stretch}
+  .advice-n dt{font-size:12px}.advice-n div{padding:10px 6px}
+  .tower span{font-size:12px}
 }
 @media print{.bar{position:static}}

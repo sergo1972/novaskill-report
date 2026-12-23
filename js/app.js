@@ -44,7 +44,7 @@ function renderFlow() {
   const before = MONTHS[keys[keys.indexOf(state.month) - 1]];
   const change = (field) => (before
     ? `${signed(month[field] / before[field] - 1)} к ${before.name.toLowerCase().replace(/.$/, '')}ю`
-    : 'первый месяц наблюдения');
+    : 'первый месяц отчёта');
   const hours = hoursFor(month.warm);
 
   const tiles = [
@@ -76,7 +76,7 @@ function renderFlow() {
   $('launch').innerHTML = rows.map(([name, value, css]) => `<div class="row"><span>${name}</span>
     <div class="track"><i class="${css}" style="width:${(value / LAUNCH.record) * 100}%"></i></div><b>${value}</b></div>`).join('');
   $('launch-note').textContent =
-    `Запуск равен ${num(LAUNCH.average / month.warm, 1)} обычного дня и длится 2 дня. Горячих заявок в пик до ${LAUNCH.hotRecord} за день.`;
+    `В день запуска контактов в ${num(LAUNCH.average / month.warm, 1)} раза больше обычного, пик обычно длится 2 дня. Горячих заявок бывает до ${LAUNCH.hotRecord} за день.`;
 }
 
 // ---------- Воронка ----------
@@ -128,13 +128,13 @@ function renderShift() {
   range.style.setProperty('--fill', `${((n - day.min) / (day.max - day.min)) * 100}%`);
   range.setAttribute('aria-valuetext', `${people(n)}, ${status.name.toLowerCase()}`);
   $('managers-out').textContent = n;
-  $('minus').disabled = n <= day.min;
-  $('plus').disabled = n >= day.max;
+  $('minus').setAttribute('aria-disabled', String(n <= day.min));
+  $('plus').setAttribute('aria-disabled', String(n >= day.max));
 
   $('result').className = `result ${status.css}`;
   $('status').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${status.icon}"/></svg>${status.name}`;
   $('r-load').textContent = percent(result.load);
-  $('r-hours').textContent = `${num(result.hoursPerPerson, 1)} из ${PLAN.hoursPerShift}`;
+  $('r-hours').textContent = `${num(result.hoursPerPerson, 1)}\u00a0из\u00a0${PLAN.hoursPerShift}`;
   $('r-contacts').textContent = num(contacts / n);
 
   const scale = day.max * PLAN.hoursPerShift;
@@ -142,21 +142,25 @@ function renderShift() {
   const have = (result.capacity / scale) * 100;
   const box = $('capacity');
   box.className = `capacity ${status.css}`;
-  box.setAttribute('aria-label', `Смена даёт ${result.capacity} часов, поток требует ${num(hours)}`);
+  box.setAttribute('aria-label', `Смена даёт ${hoursText(result.capacity)}, поток требует ${num(hours)}`);
   box.innerHTML = `<div class="people" style="width:${have}%">${'<i></i>'.repeat(n)}</div>
     ${need > have ? `<div class="gap" style="left:${have}%;width:${need - have}%"></div>` : ''}
     <div class="need${need > 60 ? ' flip' : ''}" style="left:${need}%"><span>поток требует ${num(hours)} ч</span></div>
     <span class="cap">${people(n)} по 7 часов: ${result.capacity} ч</span>`;
 
+  const spare = n - result.needed;
   $('shift-text').innerHTML = {
-    deficit: `<b>Не хватает ${lack(result.missing)}.</b> Часть клиентов останется без ответа в этот же день.`,
-    balance: `<b>Смена справляется</b>, свободно ${hoursText(result.spareHours, 1)} на всю команду. Если кто-то заболеет, понадобится замена из резерва.`,
+    deficit: `<b>Не хватает ${lack(result.missing)}.</b> Часть клиентов не получит ответа в тот же день.`,
+    balance: `<b>Смена справляется</b>, свободно ${hoursText(result.spareHours, 1)} на всю команду. ${spare > 0
+      ? `Если не выйдет ${spare} ${word(spare, 'человек', 'человека', 'человек')}, смена всё равно справится.`
+      : 'Если кто-то заболеет, понадобится замена из резерва.'}`,
     reserve: `<b>Есть запас: ${hoursText(result.spareHours)}.</b> Для такого дня хватит ${lack(result.needed)}.`
   }[result.status];
 
+  const flow = `Поток: ${contacts} ${word(contacts, 'контакт', 'контакта', 'контактов')} в день`;
   $('shift-note').textContent = state.day === 'usual'
-    ? `Поток: ${contacts} контактов в день ${MONTHS[state.month].when}. У подрядчика сейчас в среднем 9,2 менеджера в смене. Каждые 26 новых контактов в день добавляют одного человека.`
-    : `Поток: ${contacts} контактов в день. Часы пересчитаны пропорционально: 48 часов на 176 контактов августа.`;
+    ? `${flow} ${MONTHS[state.month].when}. У подрядчика сейчас в среднем 9,2 менеджера в смене. Каждые 26 новых контактов в день добавляют одного человека.`
+    : `${flow}. Часы пересчитаны пропорционально: 48 часов на 176 контактов августа.`;
 
   renderScenario();
 }
@@ -168,7 +172,7 @@ function renderScenario() {
   const { load, status } = shiftLoad(hoursFor(contacts), n);
   const staff = staffFor(PLAN.hoursPerDay, { reserve: state.reserve / 100 }).people;
   $('advice-scenario').innerHTML =
-    `<b>Ваш сценарий:</b> ${title}, ${people(n)} на смене. Загрузка ${percent(load)}, ${STATUS[status].name.toLowerCase()}. Штат с резервом ${state.reserve} %: ${staff}.`;
+    `<b>Ваш сценарий:</b> ${title}, ${people(n)} на смене. Загрузка ${percent(load)}, ${STATUS[status].name.toLowerCase()}. Штат по потоку августа с резервом ${state.reserve} %: ${staff}.`;
 }
 
 // ---------- Штат ----------
@@ -178,8 +182,9 @@ function renderStaff() {
   const { exact, people: count } = staffFor(PLAN.hoursPerDay, { reserve });
   press('#reserve', 'reserve', state.reserve);
   $('staff-n').textContent = count;
+  $('staff-top').textContent = count;
   $('staff-r').textContent = `${state.reserve} %`;
-  $('staff-f').textContent = `9,6 × ${num(1 + reserve, 2)} = ${num(exact, 1)}`;
+  $('staff-f').textContent = `9,6 × ${num(1 + reserve, 2)} = ${num(exact, 2)}`;
   renderScenario();
 }
 
@@ -208,7 +213,16 @@ $('plus').addEventListener('click', () => setManagers(DAYS[state.day].managers +
 const advice = $('advice');
 $('close-advice').addEventListener('click', () => advice.close());
 $('to-plan').addEventListener('click', () => advice.close());
-advice.addEventListener('click', (event) => { if (event.target === advice) advice.close(); });
+/** Окно закрывает только щелчок мимо него: и нажали, и отпустили снаружи. */
+const outside = ({ clientX: x, clientY: y }) => {
+  const box = advice.getBoundingClientRect();
+  return x < box.left || x > box.right || y < box.top || y > box.bottom;
+};
+let pressedOutside = false;
+advice.addEventListener('pointerdown', (event) => { pressedOutside = outside(event); });
+advice.addEventListener('click', (event) => {
+  if (event.target === advice && pressedOutside && outside(event)) advice.close();
+});
 
 renderFlow();
 renderFunnel();

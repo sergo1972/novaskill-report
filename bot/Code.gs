@@ -15,7 +15,7 @@ const TIME_ZONE = 'Europe/Moscow';
 const SEEN_SECONDS = 6 * 60 * 60;
 
 const EMAIL_RE =
-  /[\p{L}\p{N}_][\p{L}\p{N}._%+'-]*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:xn--[a-z0-9-]+|\p{L}{2,})/giu;
+  /[\p{L}\p{N}_][\p{L}\p{N}._%+&'-]*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:xn--[a-z0-9-]+|\p{L}{2,})/giu;
 
 // ---------- Вебхук ----------
 
@@ -28,7 +28,7 @@ function doPost(e) {
     if (!key || !e || !e.parameter || e.parameter.key !== key) return done;
     handleUpdate_(JSON.parse(e.postData.contents));
   } catch (err) {
-    console.error(err && err.stack ? err.stack : err);
+    logError_(err);
   }
   return done;
 }
@@ -38,7 +38,7 @@ function doGet() {
 }
 
 function handleUpdate_(update) {
-  const message = update.message;
+  const message = update.message || update.edited_message;
   if (!message || !message.chat) return;
 
   const cache = CacheService.getScriptCache();
@@ -53,7 +53,7 @@ function handleUpdate_(update) {
     try {
       reply = describe_(saveEmails_(emails));
     } catch (err) {
-      console.error(err && err.stack ? err.stack : err);
+      logError_(err);
       reply = 'Не получилось записать в таблицу. Пришлите адрес ещё раз через минуту.';
     }
   } else if (/^\/start/.test(text)) {
@@ -72,7 +72,10 @@ function handleUpdate_(update) {
 /** Все адреса из текста: в нижнем регистре и без повторов. */
 function findEmails(text) {
   const found = String(text || '').match(EMAIL_RE) || [];
-  return Array.from(new Set(found.map(function (email) { return email.toLowerCase(); })));
+  return Array.from(new Set(found.map(function (email) {
+    // «ivan@mail.ru.Спасибо»: забыли пробел, русское слово прилипло к домену.
+    return email.toLowerCase().replace(/(\.[a-z]{2,})\.?[а-яё]+$/, '$1');
+  })));
 }
 
 /** Дописывает новые адреса. Уже записанный адрес второй раз не добавляет. */
@@ -94,8 +97,10 @@ function saveEmails_(emails) {
     return emails.map(function (email) {
       if (rowByEmail.has(email)) return { email: email, row: rowByEmail.get(email), added: false };
       const row = sheet.getLastRow() + 1;
+      if (row > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows());
       sheet.getRange(row, 2, 1, 2).setNumberFormat('@');
-      sheet.getRange(row, 1, 1, 3).setValues([[row - 1, email, now]]);
+      // Номер формулой: если строку удалят, нумерация не собьётся.
+      sheet.getRange(row, 1, 1, 3).setValues([['=ROW()-1', email, now]]);
       return { email: email, row: row, added: true };
     });
   } finally {
@@ -105,6 +110,10 @@ function saveEmails_(emails) {
 }
 
 function describe_(results) {
+  if (results.length > 20) { // длинный список не влезет в одно сообщение Telegram
+    const added = results.filter(function (item) { return item.added; }).length;
+    return 'Записал адресов: ' + added + '. Уже были в таблице: ' + (results.length - added) + '.';
+  }
   return results.map(function (item) {
     return item.added
       ? 'Записал ' + item.email + ', строка ' + item.row + '.'
@@ -125,13 +134,15 @@ function sheet_() {
 // ---------- Telegram ----------
 
 function send_(chatId, text) {
-  const book = SpreadsheetApp.getActiveSpreadsheet();
-  const url = book.getUrl().split('?')[0] + '#gid=' + sheet_().getSheetId();
-  return telegram_('sendMessage', {
-    chat_id: chatId,
-    text: text,
-    reply_markup: { inline_keyboard: [[{ text: 'Открыть таблицу', url: url }]] }
-  });
+  const payload = { chat_id: chatId, text: text };
+  try {
+    const book = SpreadsheetApp.getActiveSpreadsheet();
+    const url = book.getUrl().split('?')[0] + '#gid=' + sheet_().getSheetId();
+    payload.reply_markup = { inline_keyboard: [[{ text: 'Открыть таблицу', url: url }]] };
+  } catch (err) {
+    logError_(err); // таблица недоступна: ответ уйдёт без кнопки
+  }
+  return telegram_('sendMessage', payload);
 }
 
 function telegram_(method, payload, token) {
@@ -189,12 +200,11 @@ function connect() {
   sheet_();
   const result = telegram_('setWebhook', {
     url: url + '?key=' + prop_('WEBHOOK_KEY'),
-    allowed_updates: ['message'],
-    max_connections: 5,
-    drop_pending_updates: true
+    allowed_updates: ['message', 'edited_message'],
+    max_connections: 5
   });
-  console.log(JSON.stringify(result));
-  return result;
+  if (!result.ok) throw new Error('Telegram не включил бота: ' + result.description);
+  SpreadsheetApp.getActiveSpreadsheet().toast('Бот включён');
 }
 
 /** Состояние вебхука для журнала. Ключ из адреса вырезан. */
@@ -202,6 +212,11 @@ function status() {
   const info = telegram_('getWebhookInfo').result || {};
   info.url = String(info.url || '').split('?')[0];
   console.log(JSON.stringify(info));
+}
+
+/** Пишет ошибку в журнал без токена: он входит в адрес запроса к Telegram. */
+function logError_(err) {
+  console.error(String((err && err.stack) || err).replace(/bot\d+:[\w-]+/g, 'bot***'));
 }
 
 function prop_(name) {

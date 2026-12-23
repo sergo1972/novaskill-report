@@ -6,13 +6,18 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../bot/Code.gs', import.meta.url), 'utf8');
 
-function makeBot() {
+function makeBot({ maxRows = 1000, broken = false } = {}) {
   const rows = [];
+  const logs = [];
   const sent = [];
   const cache = new Map();
   const props = new Map([['BOT_TOKEN', 'token'], ['WEBHOOK_KEY', 'secret'], ['WEBAPP_URL', 'https://example.test/exec']]);
 
-  const range = (r, c, h, w) => ({
+  const range = (r, c, h, w) => {
+    if (r + h - 1 > maxRows) throw new Error('координаты вне таблицы');
+    return cells(r, c, h, w);
+  };
+  const cells = (r, c, h, w) => ({
     setValues(values) {
       values.forEach((line, i) => {
         rows[r - 1 + i] ??= [];
@@ -27,15 +32,18 @@ function makeBot() {
   });
   const sheet = {
     getLastRow: () => rows.length,
+    getMaxRows: () => maxRows,
+    insertRowAfter() { maxRows += 1; },
     getRange: (r, c, h = 1, w = 1) => range(r, c, h, w),
     setFrozenRows() {},
     getSheetId: () => 7
   };
   const context = {
-    console: { log() {}, error() {} },
+    console: { log() {}, error: (line) => logs.push(line) },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ({
-        getSheetByName: () => sheet,
+        getSheetByName: () => { if (broken) throw new Error('таблица недоступна'); return sheet; },
+        toast() {},
         getUrl: () => 'https://docs.google.com/spreadsheets/d/x/edit?a=1'
       }),
       flush() {}
@@ -57,18 +65,18 @@ function makeBot() {
   vm.runInContext(source, context);
 
   let id = 0;
-  const post = (text, { key = 'secret', updateId = ++id, field = 'text' } = {}) => context.doPost({
+  const post = (text, { key = 'secret', updateId = ++id, field = 'text', kind = 'message' } = {}) => context.doPost({
     parameter: { key },
-    postData: { contents: JSON.stringify({ update_id: updateId, message: { chat: { id: 1 }, [field]: text } }) }
+    postData: { contents: JSON.stringify({ update_id: updateId, [kind]: { chat: { id: 1 }, [field]: text } }) }
   });
-  return { context, rows, sent, post };
+  return { context, rows, sent, logs, post };
 }
 
 test('email попадает в таблицу, бот отвечает номером строки', () => {
   const bot = makeBot();
   bot.post('Ivan.Petrov+test@Example.com');
   assert.deepEqual(bot.rows[0], ['№', 'Email', 'Добавлен (МСК)']);
-  assert.deepEqual(bot.rows[1], [1, 'ivan.petrov+test@example.com', '23.12.2026 14:00:00']);
+  assert.deepEqual(bot.rows[1], ['=ROW()-1', 'ivan.petrov+test@example.com', '23.12.2026 14:00:00']);
   assert.match(bot.sent[0].body.text, /Записал ivan\.petrov\+test@example\.com, строка 2/);
 });
 
@@ -120,4 +128,47 @@ test('адрес не может стать формулой', () => {
   const bot = makeBot();
   bot.post('=IMPORTXML(1)a@b.ru +c@d.ru');
   for (const row of bot.rows.slice(1)) assert.doesNotMatch(row[1], /^[=+\-@]/);
+});
+
+test('таблица недоступна: бот просит прислать ещё раз, а не молчит', () => {
+  const bot = makeBot({ broken: true });
+  bot.post('a@b.ru');
+  assert.equal(bot.sent.length, 1);
+  assert.match(bot.sent[0].body.text, /Не получилось записать/);
+});
+
+test('пустые строки на листе кончились: бот добавляет новую', () => {
+  const bot = makeBot({ maxRows: 2 });
+  bot.post('a@b.ru');
+  bot.post('c@d.ru');
+  assert.deepEqual(bot.rows.slice(1).map((r) => r[1]), ['a@b.ru', 'c@d.ru']);
+});
+
+test('исправленное сообщение тоже читается', () => {
+  const bot = makeBot();
+  bot.post('ivan@gmailcom');
+  bot.post('ivan@gmail.com', { kind: 'edited_message' });
+  assert.equal(bot.rows[1][1], 'ivan@gmail.com');
+});
+
+test('забытый пробел и знак & не портят адрес', () => {
+  const bot = makeBot();
+  bot.post('ivan@mail.ru.Спасибо');
+  bot.post('r&d@company.com, info@site.рф');
+  assert.deepEqual(bot.rows.slice(1).map((r) => r[1]), ['ivan@mail.ru', 'r&d@company.com', 'info@site.рф']);
+});
+
+test('ответ на длинный список короче лимита Telegram', () => {
+  const bot = makeBot();
+  bot.post(Array.from({ length: 150 }, (_, i) => `long.address.number${i}@example.com`).join(' '));
+  assert.equal(bot.rows.length, 151);
+  assert.equal(bot.sent[0].body.text, 'Записал адресов: 150. Уже были в таблице: 0.');
+});
+
+test('токен не попадает в журнал ошибок', () => {
+  const bot = makeBot();
+  bot.context.UrlFetchApp.fetch = () => { throw new Error('Timeout: https://api.telegram.org/bot111:TOKEN-x/sendMessage'); };
+  bot.post('a@b.ru');
+  assert.equal(bot.logs.length, 1);
+  assert.doesNotMatch(bot.logs[0], /TOKEN/);
 });
