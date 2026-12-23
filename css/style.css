@@ -202,6 +202,7 @@ dialog h2{font-size:clamp(32px,5vw,46px);padding-right:44px}
 .advice-n dt{font-size:15px;line-height:1.2}
 .scenario{background:var(--tint);border-radius:10px;padding:12px 14px;font-size:16px}
 
+@media(max-width:1000px){.low-text span{display:none}}
 @media(max-width:900px){
   .grid3{grid-template-columns:1fr 1fr}.grid3 .panel:last-child{grid-column:1/-1}
   .shift{grid-template-columns:1fr}
@@ -239,7 +240,7 @@ dialog h2{font-size:clamp(32px,5vw,46px);padding-right:44px}
   .hero .btn{flex:1 0 100%}
   dialog .btn{flex:1;padding:0 10px;white-space:nowrap}
   .hours span:first-child,.hours span:last-child{display:none}
-  .low-text{right:10px;font-size:14px}.low-text span{display:none}
+  .low-text{right:10px;font-size:14px}
   .wait-text{left:45.5%;right:6px}
   .advice-n div{padding:10px}
 }
